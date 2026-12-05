@@ -652,6 +652,11 @@ class SolutionArrayBase:
     def __repr__(self):
         return self.info(display=False)
 
+    def _repr_html_(self) -> str:
+        """ Rich HTML representation used by Jupyter. """
+        cxx_keys: vector[string] = self._info_keys(None)
+        return pystr(self.base.infoHtml(cxx_keys, 10, 20))
+
     @property
     def size(self) -> int:
         """ The number of elements in the `SolutionArrayBase`. """
@@ -668,6 +673,23 @@ class SolutionArrayBase:
         for dim in shape:
             cxx_shape.push_back(dim)
         self.base.setApiShape(cxx_shape)
+
+    def _info_keys(self, keys: _Sequence[str] | None) -> list[bytes]:
+        """ Components displayed by `info` and in rich (HTML) output. """
+        cxx_keys = []
+        if keys is not None:
+            for key in keys:
+                cxx_keys.append(stringify(key))
+        elif self._phase.selected_species:
+            keep = self._phase.species_names
+            self._phase.selected_species = []
+            names = set(self._phase.species_names)
+            self._phase.selected_species = keep
+            keep = set(keep)
+            for key in self.component_names:
+                if key not in names or key in keep:
+                    cxx_keys.append(stringify(key))
+        return cxx_keys
 
     @_overload
     def info(self, keys: _Sequence[str] | None, rows: int, width: int | None,
@@ -689,19 +711,7 @@ class SolutionArrayBase:
 
             Added ``display`` parameter.
         """
-        cxx_keys: vector[string]
-        if keys is not None:
-            for key in keys:
-                cxx_keys.push_back(stringify(key))
-        elif self._phase.selected_species:
-            keep = self._phase.species_names
-            self._phase.selected_species = []
-            names = set(self._phase.species_names)
-            self._phase.selected_species = keep
-            keep = set(keep)
-            for key in self.component_names:
-                if key not in names or key in keep:
-                    cxx_keys.push_back(stringify(key))
+        cxx_keys: vector[string] = self._info_keys(keys)
         if width is None:
             try:
                 width = _get_terminal_size().columns

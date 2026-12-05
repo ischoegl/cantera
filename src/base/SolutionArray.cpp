@@ -497,74 +497,81 @@ vector<string> formatColumn(string name, const AnyValue& comp, int rows, int wid
 
 } // end unnamed namespace
 
+vector<vector<string>> SolutionArray::formatColumns(
+    const vector<string>& components, int rows, int budget, bool byCount)
+{
+    int col_width = 12; // targeted maximum column width
+    // cost of a column towards the budget
+    auto cost = [byCount](const vector<string>& col) {
+        return byCount ? 1 : len(col[0]);
+    };
+
+    // build columns
+    vector<long int> index;
+    for (const auto ix : m_active) {
+        index.push_back(ix);
+    }
+    vector<vector<string>> cols = {integerColumn("", index, rows, col_width)};
+    vector<vector<string>> tail; // trailing columns in reverse order
+    size_t size = cols.back().size();
+
+    // assemble columns fitting within the budget; if the budget is exceeded,
+    // a "..." separator is inserted close to the center. Accordingly, the matrix
+    // needs to be assembled from two halves.
+    int front = 0;
+    int back = len(components) - 1;
+    int fLen = byCount ? 0 : len(cols.back()[0]);
+    int bLen = 0;
+    int sep = byCount ? 0 : 5; // separator width
+    bool done = false;
+    while (!done && front <= back) {
+        string key;
+        while (bLen + sep <= fLen && front <= back) {
+            // add trailing columns
+            key = components[back];
+            auto col = formatColumn(key, getComponent(key), rows, col_width);
+            if (cost(col) + fLen + bLen + sep > budget) {
+                done = true;
+                break;
+            }
+            tail.push_back(col);
+            bLen += cost(tail.back());
+            back--;
+        }
+        if (done || front > back) {
+            break;
+        }
+        while (fLen <= bLen + sep && front <= back) {
+            // add leading columns
+            key = components[front];
+            auto col = formatColumn(key, getComponent(key), rows, col_width);
+            if (cost(col) + fLen + bLen + sep > budget) {
+                done = true;
+                break;
+            }
+            cols.push_back(col);
+            fLen += cost(cols.back());
+            front++;
+        }
+    }
+    if (cols.size() + tail.size() < components.size() + 1) {
+        // add separator
+        cols.push_back(vector<string>(size, "  ..."));
+    }
+    // copy trailing columns
+    cols.insert(cols.end(), tail.rbegin(), tail.rend());
+    return cols;
+}
+
 string SolutionArray::info(const vector<string>& keys, int rows, int width)
 {
     fmt::memory_buffer b;
-    int col_width = 12; // targeted maximum column width
-    vector<string> components;
-    if (keys.size()) {
-        components = keys;
-    } else {
-        components = componentNames();
-    }
+    vector<string> components = keys.size() ? keys : componentNames();
     try {
-        // build columns
-        vector<long int> index;
-        for (const auto ix : m_active) {
-            index.push_back(ix);
-        }
-        vector<vector<string>> cols = {integerColumn("", index, rows, col_width)};
-        vector<vector<string>> tail; // trailing columns in reverse order
-        size_t size = cols.back().size();
-
-        // assemble columns fitting within a maximum width; if this width is exceeded,
-        // a "..." separator is inserted close to the center. Accordingly, the matrix
-        // needs to be assembled from two halves.
-        int front = 0;
-        int back = len(components) - 1;
-        int fLen = len(cols.back()[0]);
-        int bLen = 0;
-        int sep = 5; // separator width
-        bool done = false;
-        while (!done && front <= back) {
-            string key;
-            while (bLen + sep <= fLen && front <= back) {
-                // add trailing columns
-                key = components[back];
-                auto col = formatColumn(key, getComponent(key), rows, col_width);
-                if (len(col[0]) + fLen + bLen + sep > width) {
-                    done = true;
-                    break;
-                }
-                tail.push_back(col);
-                bLen += len(tail.back()[0]);
-                back--;
-            }
-            if (done || front > back) {
-                break;
-            }
-            while (fLen <= bLen + sep && front <= back) {
-                // add leading columns
-                key = components[front];
-                auto col = formatColumn(key, getComponent(key), rows, col_width);
-                if (len(col[0]) + fLen + bLen + sep > width) {
-                    done = true;
-                    break;
-                }
-                cols.push_back(col);
-                fLen += len(cols.back()[0]);
-                front++;
-            }
-        }
-        if (cols.size() + tail.size() < components.size() + 1) {
-            // add separator
-            cols.push_back(vector<string>(size + 1, "  ..."));
-        }
-        // copy trailing columns
-        cols.insert(cols.end(), tail.rbegin(), tail.rend());
+        auto cols = formatColumns(components, rows, width, false);
 
         // assemble formatted output
-        for (size_t row = 0; row < size; row++) {
+        for (size_t row = 0; row < cols[0].size(); row++) {
             for (const auto& col : cols) {
                 fmt_append(b, col[row]);
             }
@@ -577,6 +584,60 @@ string SolutionArray::info(const vector<string>& keys, int rows, int width)
 
     } catch (CanteraError& err) {
         return to_string(b) + err.what();
+    }
+    return to_string(b);
+}
+
+string SolutionArray::infoHtml(const vector<string>& keys, int rows, int cols)
+{
+    auto escape = [](const string& text) {
+        string out;
+        for (char c : text) {
+            switch (c) {
+                case '&': out += "&amp;"; break;
+                case '<': out += "&lt;"; break;
+                case '>': out += "&gt;"; break;
+                case '"': out += "&quot;"; break;
+                default: out += c;
+            }
+        }
+        return out;
+    };
+    // remove padding; ellipsis in the index column is rendered as "..."
+    auto cell = [&escape](const string& entry) {
+        string text = ba::trim_copy(entry);
+        return escape(text == ".." ? "..." : text);
+    };
+
+    fmt::memory_buffer b;
+    vector<string> components = keys.size() ? keys : componentNames();
+    try {
+        auto columns = formatColumns(components, rows, cols, true);
+
+        // header
+        fmt_append(b, "<div>\n<table border=\"1\" class=\"dataframe\">\n");
+        fmt_append(b, "  <thead>\n    <tr style=\"text-align: right;\">\n");
+        for (const auto& col : columns) {
+            fmt_append(b, "      <th>{}</th>\n", cell(col[0]));
+        }
+        fmt_append(b, "    </tr>\n  </thead>\n  <tbody>\n");
+
+        // body; the first column holds the index
+        for (size_t row = 1; row < columns[0].size(); row++) {
+            fmt_append(b, "    <tr>\n      <th>{}</th>\n", cell(columns[0][row]));
+            for (size_t j = 1; j < columns.size(); j++) {
+                fmt_append(b, "      <td>{}</td>\n", cell(columns[j][row]));
+            }
+            fmt_append(b, "    </tr>\n");
+        }
+        fmt_append(b, "  </tbody>\n</table>\n");
+
+        // add size information
+        fmt_append(b, "<p>{} rows &times; {} components; state='{}'</p>\n</div>",
+            m_size, components.size(), m_sol->thermo()->nativeMode());
+
+    } catch (CanteraError& err) {
+        return fmt::format("<pre>{}</pre>", escape(err.what()));
     }
     return to_string(b);
 }

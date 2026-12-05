@@ -101,6 +101,17 @@ public:
      */
     string info(const vector<string>& keys, int rows=10, int width=80);
 
+    /**
+     *  Return a concise summary of a SolutionArray formatted as an HTML table.
+     *  @param keys  List of components to be displayed; if empty, all components are
+     *      considered.
+     *  @param rows  Maximum number of rendered rows.
+     *  @param cols  Maximum number of rendered columns (excluding the index).
+     *  @internal Used for rich display of SolutionArray objects in Jupyter.
+     *  @since New in %Cantera 4.0.
+     */
+    string infoHtml(const vector<string>& keys, int rows=10, int cols=20);
+
     //! SolutionArray meta data.
     AnyMap& meta() {
         return m_meta;
@@ -356,6 +367,22 @@ public:
     AnyMap restore(const string& fname, const string& name, const string& sub="");
 
 protected:
+    /**
+     *  Select and format columns used by info() and infoHtml().
+     *
+     *  Columns are added alternately from the front and the back of the list of
+     *  components until the budget is exhausted; if columns are omitted, a separator
+     *  column is inserted. The first column holds the index.
+     *  @param components  List of components to be displayed.
+     *  @param rows  Maximum number of rendered rows.
+     *  @param budget  Maximum width (in characters) or number of columns.
+     *  @param byCount  If `true`, budget refers to the number of columns
+     *      (excluding the index); otherwise, it refers to the total width.
+     *  @since New in %Cantera 4.0.
+     */
+    vector<vector<string>> formatColumns(const vector<string>& components,
+                                         int rows, int budget, bool byCount);
+
     //! Service function used to resize SolutionArray
     void _resize(size_t size);
 

@@ -469,6 +469,52 @@ class TestSolutionArrayInfo:
         arr = ct.SolutionArray(w, 10)
         self.check(arr, arr.info(rows=12, width=self.width, display=False), 10)
 
+    @staticmethod
+    def parse_html(html):
+        """ Return header and body cells of an HTML table. """
+        head, body = html.split("</thead>")
+        header = re.findall(r"<th>(.*?)</th>", head)
+        rows = [re.findall(r"<t[hd]>(.*?)</t[hd]>", row)
+                for row in re.findall(r"<tr>(.*?)</tr>", body, re.DOTALL)]
+        return header, rows
+
+    def test_html_short(self):
+        arr = ct.SolutionArray(self.gas, 5)
+        header, rows = self.parse_html(arr._repr_html_())
+        assert header[1:] == arr.component_names
+        assert [row[0] for row in rows] == ["0", "1", "2", "3", "4"]
+        assert all(len(row) == len(header) for row in rows)
+
+    def test_html_long(self):
+        arr = ct.SolutionArray(self.gas, 20, extra={"spam": "eggs"})
+        html = arr._repr_html_()
+        header, rows = self.parse_html(html)
+        assert len(rows) == 11
+        assert rows[5] == ["..."] * len(header)
+        assert "20 rows &times; 13 components; state='TDY'" in html
+
+    def test_html_columns(self):
+        gas = ct.Solution("gri30.yaml", transport_model=None)
+        arr = ct.SolutionArray(gas, 3)
+        header, rows = self.parse_html(arr._repr_html_())
+        assert len(header) == 22  # index + 20 columns + separator
+        assert header[11] == "..."
+        assert header[1:11] == arr.component_names[:10]
+        assert header[12:] == arr.component_names[-10:]
+        assert all(row[11] == "..." for row in rows)
+
+    def test_html_escape(self):
+        arr = ct.SolutionArray(self.gas, 3, extra={"spam": "eggs"})
+        arr.spam = [[1.1, 2.2, 3.3] for _ in range(3)]
+        header, rows = self.parse_html(arr._repr_html_())
+        assert all(row[-1] == "[ &lt;double&gt; ]" for row in rows)
+
+    def test_html_select_species(self):
+        arr = ct.SolutionArray(self.gas, 5)
+        arr2 = arr("H2")
+        header, _ = self.parse_html(arr2._repr_html_())
+        assert header == ["", "T", "D", "H2"]
+
     def test_water_extra(self):
         w = ct.Water()
         arr = ct.SolutionArray(w, 15, extra={"spam": np.arange(15, dtype=int)})
